@@ -15,7 +15,7 @@ const titles=['硬件新手','电路学徒','元件达人','模拟能手','数�
 const paths=['home','labs','parts','awards']
 const tabs=['学习地图','虚拟实验室','元件图鉴','成就中心']
 const icons=['Map','FlaskConical','BookOpen','Trophy']
-const key='workshop.progress.v1', fresh=()=>({name:'',done:[],labs:[],picks:[],mistakes:[],history:[],quizzes:{},notes:{},bookmarks:[],draft:{},practice:{},passed:false,view:'grid',last:-1})
+const key='workshop.progress.v1', fresh=()=>({name:'',done:[],labs:[],picks:[],mistakes:[],history:[],quizzes:{},notes:{},bookmarks:[],draft:{},practice:{},steps:{},cases:{},solved:[],drills:{},passed:false,view:'grid',last:-1})
 const own=(v)=>v&&typeof v==='object'&&!Array.isArray(v)
 function normalize(data){
  if(!own(data)||!['done','labs','history','picks','mistakes','bookmarks'].every(k=>Array.isArray(data[k])))throw Error()
@@ -24,10 +24,18 @@ function normalize(data){
  for(let a of ['done','labs','picks','mistakes','bookmarks','history']){
   out[a]=[...new Set(data[a].filter(n=>valid(n,({labs:Labs.length,picks:window.Parts?.length||0,mistakes:108,history:108})[a]||36)))]
  }
+ out.drills=cleanDrills(data.drills)
+ if(Array.isArray(data.solved))out.solved=[...new Set(data.solved.filter(n=>valid(n,Clinic.cases.length)))]
+ for(let i=0;i<Clinic.cases.length;i++){
+  const c=data.cases?.[i]
+  if(!own(c))continue
+  out.cases[i]={seen:Array.isArray(c.seen)?[...new Set(c.seen.filter(n=>valid(n,4)))]:[],active:valid(c.active,4)?c.active:-1,phase:valid(c.phase,4)?c.phase:0,why:valid(c.why,3)?c.why:-1,how:valid(c.how,3)?c.how:-1,restart:!!c.restart}
+ }
  out.name=String(data.name||'').slice(0,16)
  out.view=data.view==='list'?'list':'grid'
  out.last=valid(data.last)?data.last:-1
  for(let i=0;i<36;i++){
+  if(['read','try','test'].includes(data.steps?.[i]))out.steps[i]=data.steps[i]
   if(typeof data.notes?.[i]==='string')out.notes[i]=data.notes[i].slice(0,4000)
   const a=data.quizzes?.[i]
   if(Array.isArray(a)&&a.length<=3&&a.every(x=>valid(x,4)))out.quizzes[i]=a
@@ -57,7 +65,7 @@ const hasLab=i=>labLesson.indexOf(i)>=0
 const stopAt=n=>n===-1?'project':`lesson/${n}`
 function next(s=-1){
  let first=lessons.findIndex((_,i)=>(s<0||Math.floor(i/6)===s)&&!st.done.includes(i))
- if(s<0&&st.last>=0&&!st.done.includes(st.last))return st.last
+ if(st.last>=0&&(s<0||s===Math.floor(st.last/6))&&!st.done.includes(st.last))return st.last
  return first
 }
 function save(){
@@ -71,11 +79,12 @@ function confetti(){
 }
 function head(){
  let page=location.hash.slice(1).split('/')[0]
- const pos=({labs:1,lab:1,parts:2,part:2,awards:3,review:3,notes:3})[page]||0
+ const pos=({labs:1,lab:1,clinic:1,case:1,tools:1,tool:1,parts:2,part:2,glossary:2,awards:3,review:3,notes:3})[page]||0
  mast.innerHTML=`<div class="shell headerbar">
  <a href="#home" class="brand">${pix('chip')}<span>硬件工坊</span></a>
  <nav>${tabs.map((t,i)=>`<a href="#${paths[i]}"${pos===i?' aria-current="page"':''}>${icon(icons[i],20,2.3)}${t}</a>`).join('')}</nav>
  <div class="userbox">
+ <button class="search-open" data-do="find" aria-label="站内搜索" title="站内搜索（/）" aria-keyshortcuts="/">${icon("Search",21,2.3)}<kbd>/</kbd></button>
  <a href="#awards" class="xp" title="查看经验值与成就">${pix('bolt')}<span>${xp()} XP</span></a>
  <div class="divide"></div>
  <button class="avatar" data-do="user" aria-label="个人菜单" aria-expanded="${menu}"><span>${pix('profile')}</span>${icon('ChevronDown',16,2.5)}</button>
@@ -94,14 +103,15 @@ function traces(){
 function home(){
  let n=next(),txt=st.passed?'查看成果':n===-1?'毕业设计':st.last<0&&st.done.length===0?'开始学习':'继续学习'
  app.innerHTML=`<section class="hero panel">
- ${traces()}<div class="artbox"><img src="${art.hero}" alt="挥手的橙色机器人坐在印刷电路板上"></div>
+ ${traces()}<div class="artbox"><img fetchpriority="high" src="${art.hero}" alt="挥手的橙色机器人坐在印刷电路板上"></div>
  <div class="welcome">
  <div class="rank">${pix('star')}<b>LV.${num(level())}</b><i></i>${titles[level()-1]}</div>
  <h1>硬件工程师<span>养成计划</span></h1>
- <p>从点亮第一颗 LED，到独立设计一块电路板。</p>
- <div class="action"><a class="btn main start" href="#${st.passed?'awards':stopAt(n)}"><svg viewBox="0 0 18 20" class="play" aria-hidden="true"><path d="M2 1h3v2h3v2h3v2h3v2h3v2h-3v2h-3v2H8v2H5v2H2Z"/></svg>${txt}</a>
+ <p>${st.passed?'已通过毕业考核，来挑战一次独立排故吧。':n<0?'课程全部通关，准备好设计你的温度记录板了吗？':st.last>=0||st.done.length?'第 '+num(Math.floor(n/6)+1)+' 阶段 · '+lessons[n].title+(st.quizzes[n]?.length?'　已答 '+st.quizzes[n].length+' / 3':''):'从点亮第一颗 LED，到独立设计一块电路板。'}</p>
+ <div class="action"><a class="btn main start" href="#${st.passed?'awards':resumeLesson(n)}"><svg viewBox="0 0 18 20" class="play" aria-hidden="true"><path d="M2 1h3v2h3v2h3v2h3v2h3v2h-3v2h-3v2H8v2H5v2H2Z"/></svg>${txt}</a>
  <div class="progress"><div><b>总进度</b><span><strong>${st.done.length}</strong> / 36 关</span></div><div class="meter" role="progressbar" aria-label="关卡总进度" aria-valuenow="${st.done.length}" aria-valuemin="0" aria-valuemax="36"><i style="width:${st.done.length/36*100}%"></i></div></div>
  </div></div></section>
+ ${studyBar()}
  <div class="sectionbar"><div class="title-group">${pix('flag')}<h2>学习阶段</h2></div>
  <div class="switch">${[['grid','LayoutGrid','卡片'],['list','List','列表']].map(([v,k,t])=>`<button data-do="view:${v}" aria-pressed="${st.view===v}">${icon(k,17,2.4)}${t}</button>`).join('')}</div></div>
  <div class="course-grid ${st.view}">${stages.map(([t,d,sub],i)=>`
@@ -117,13 +127,13 @@ function stage(i){
  app.innerHTML=`${back('home','学习地图')}
  <div class="panel chapter"><div class="land">${pix('s'+i)}</div><div><div class="eyebrow">STAGE ${num(i+1)}　 /　 ${count(i)} / 6 关</div>
  <h1>${stages[i][0]} ${badge(i)}</h1><p>${stages[i][2]}</p></div></div>
- <div class="line-title"><h2>关卡目录</h2>${n!==-1?link(stopAt(n),count(i)?'继续学习':'开始学习','main sm'):link(i===5?'project':'stage/'+(i+1),i===5?'毕业设计':'下一阶段','main sm')}</div>
+ <div class="line-title"><h2>关卡目录</h2>${n!==-1?link(resumeLesson(n),count(i)||st.steps[n]?'继续学习':'开始学习','main sm'):link(i===5?'project':'stage/'+(i+1),i===5?'毕业设计':'下一阶段','main sm')}</div>
  <div class="panel lesson-list">${chapters[i].map((q,j)=>{
  let a=6*i+j,lit=st.done.includes(a)
  return `<a href="#lesson/${a}" class="${lit?'finished':n===a?'now':''}"><b class="number">${lit?icon('Check',21,3):num(j+1)}</b>
  <div><h3>${q.title}${hasLab(a)?`<span class="labtag">${icon('FlaskConical',14)}含实验</span>`:''}</h3><p>${q.intro}</p></div>
  ${st.bookmarks.includes(a)?icon('BookmarkCheck',20):''}${icon('ChevronRight')}</a>`}).join('')}</div>
- ${practiceLink(i)}<div class="pager">${i?link('stage/'+(i-1),'上一阶段','plain',''):''}${link(i===5?'project':'stage/'+(i+1),i===5?'预览毕业设计':'下一阶段','plain')}</div>`
+ <div class="stage-extras">${stageGym(i)}${practiceLink(i)}</div><div class="pager">${i?link('stage/'+(i-1),'上一阶段','plain',''):''}${link(i===5?'project':'stage/'+(i+1),i===5?'预览毕业设计':'下一阶段','plain')}</div>`
 }
 function labPass(j){
  const old=st.labs.includes(j)
@@ -138,9 +148,10 @@ function labPass(j){
 function mountLab(j){Labs[j].mount($('#bench'),()=>labPass(j))}
 function lesson(i,page){
  const l=lessons[i],j=Math.floor(i/6),k=labLesson.indexOf(i),passed=st.labs.includes(k)
- st.last=i;save()
+ st.last=i
  if(!['test','try'].includes(page)||page==='try'&&k===-1)page='read'
  if(page==='test'&&k>=0&&!passed){page='try';toast('先完成本关实验，再进入挑战。')}
+ st.steps[i]=page;save()
  const mark=st.bookmarks.includes(i),steps=[['read','知识讲解','BookOpen'],...(k>=0?[['try','动手实验','FlaskConical']]:[]),['test','通关挑战','Flag']]
  app.innerHTML=`<div class="lesson-top">${back('stage/'+j,stages[j][0])}
  <div>${button('write:'+i,'笔记','soft sm','NotebookPen')}${button('bookmark:'+i,mark?'已收藏':'收藏','soft sm',mark?'BookmarkCheck':'Bookmark')}</div></div>
@@ -153,9 +164,10 @@ function lesson(i,page){
  if(page==='read'){
  const fig=window.Figures?.[i]
  body.innerHTML=`<section class="reading">${fig?`<figure class="fig"><div>${fig[0]}</div><figcaption><span>${fig[1]}</span><button data-do="zoom:${i}">${icon("Search",15)}放大</button></figcaption></figure>`:''}
- ${l.body.map(([t,d],idx)=>`<h3><span>${num(idx+1)}</span>${t}</h3><p>${d}</p>`).join('')}
+ ${inlineTerms(i)}
  <div class="law">${icon('Lightbulb',24,2.2)}<strong>${l.formula}</strong></div>
  <div class="example"><h3>${icon('Calculator',21)}举个例子</h3><p>${l.example}</p></div>
+ ${inLesson(i)}
  <details><summary>继续探索 · 本阶段参考资料</summary>${references(i<18?earlyRefs:lateRefs)}</details>
  <div class="reading-end"><span>${st.done.includes(i)?'已通过本关，可重复练习':k>=0?'完成实验与 3 道挑战题，即可过关':'答对 3 道挑战题，即可过关'}</span>${link('lesson/'+i+(k>=0?'/try':'/test'),k>=0?'动手做实验':'进入通关挑战')}</div></section>`
  }else if(page==='try'){
@@ -212,14 +224,14 @@ function result(i,first){
  if(n<0)n=next()
  $('#step-body').innerHTML=`<div class="outcome">${pix('star')}<h2>${first?'恭喜通关！':'已通过本关'}${first?'<span> +100 XP</span>':''}</h2><p>3 / 3 题正确 · ${stages[j][0]} 已完成 ${count(j)} / 6 关</p>
  <div>${button('retry:'+i,'再练一次','alt','RotateCcw')}${link(stopAt(n),n<0?'毕业设计':`下一关 · ${lessons[n].title}`)}</div>
- ${i%6===5?practiceLink(j):""}
+ ${i%6===5?`<div class="stage-extras">${stageGym(j)}${practiceLink(j)}</div>`:""}
  ${st.mistakes.length?`<a href="#review" class="text-link">错题本中还有 ${st.mistakes.length} 题待复习</a>`:''}</div>`
 }
 function title(ico,h,sub){return `<div class="intro"><h1>${icon(ico,31,2.4)}${h}</h1><p>${sub}</p></div>`}
 function labs(){
  const artIds=['Lightbulb','SlidersHorizontal','Waves','ChartNoAxesCombined','Microchip','Radio','Thermometer','CircuitBoard','Telescope']
  app.innerHTML=title('FlaskConical','虚拟实验室',`调参数、看波形、验证猜想。已完成 ${st.labs.length} / 9 个实验，每个实验首次通过可获得 50 XP。`)+
- `<div class="labcards">${Labs.map(({title,desc},i)=>`<a class="panel labcard" href="#lab/${i}">
+ `${benchTabs("labs")}<div class="labcards">${Labs.map(({title,desc},i)=>`<a class="panel labcard" href="#lab/${i}">
  <div class="lab-icon bg${Math.floor(labLesson[i]/6)}">${icon(artIds[i],41)}</div>
  <section><div class="eyebrow">LAB ${num(i+1)}${st.labs.includes(i)?'　·　已完成 ✓':''}</div><h3>${title}</h3><p>${desc}</p></section>${icon('ChevronRight',21)}</a>`).join('')}</div>`
 }
@@ -250,7 +262,7 @@ const categories=['全部',...new Set(Parts.map(p=>p.category)),'已收藏']
 let cat='全部',term=''
 function parts(){
  app.innerHTML=title('BookOpen','元件图鉴','从外形认识元件，查看工作原理、选型要点和常见误区。')+
- `<div class="filters"><div id="categories"></div><label class="search">${icon('Search',18)}<input type="search" id="search" aria-label="搜索元件" placeholder="搜索元件或英文名" value="${esc(term)}"></label></div><div id="parts-grid"></div>`
+ `${libraryTabs(false)}<div class="filters"><div id="categories"></div><label class="search">${icon('Search',18)}<input type="search" id="search" aria-label="搜索元件" placeholder="搜索元件或英文名" value="${esc(term)}"></label></div><div id="parts-grid"></div>`
  $('#search').oninput=e=>{term=e.target.value;partList()}
  partList()
 }
@@ -262,11 +274,11 @@ function partList(){
  return `<button class="panel part" data-do="part:${i}"><div class="part-pic bg${categories.indexOf(category)-1}">${svg}${st.picks.includes(i)?icon('BookmarkCheck'):''}</div><h3>${name}</h3><p>${alias}</p><div>${desc}</div></button>`
  }).join('')||`<div class="panel empty">${cat==='已收藏'&&!q?'还没有收藏元件。打开任一元件就可以收藏。':'未找到匹配的元件，请试试其他关键词。'}${button('reset-filters','查看全部','alt sm')}</div>`
 }
-function partModal(i){
+function partModal(i,fromSearch=false){
  const {name,alias,category,svg,detail,tip,lesson:n}=Parts[i],saved=st.picks.includes(i)
  dialog(name,`<div class="part-large bg${categories.indexOf(category)-1}">${svg}<b>${alias}</b></div>
- <p>${detail}</p><div class="callout"><strong>实用提醒</strong><p>${tip}</p></div>
- <div class="reading-end">${button('pick:'+i,saved?'已收藏':'收藏','alt sm',saved?'BookmarkCheck':'Bookmark')}${link('lesson/'+n,'学习相关课程','main sm')}</div>`)
+ ${fromSearch?button("find-back","返回搜索","soft sm","ArrowLeft"):""}<p>${detail}</p><div class="callout"><strong>实用提醒</strong><p>${tip}</p></div>
+ <div class="reading-end">${button((fromSearch?'pick-from:':'pick:')+i,saved?'已收藏':'收藏','alt sm',saved?'BookmarkCheck':'Bookmark')}${link('lesson/'+n,'学习相关课程','main sm')}</div>`)
 }
 function awards(){
  let badges=[
@@ -282,7 +294,7 @@ function awards(){
  `<section class="panel stats"><div class="identity">${pix('profile')}<div><h2>${esc(st.name)||titles[level()-1]}</h2><p>LV.${num(level())}　${st.name?titles[level()-1]:"硬件工坊学员"}</p></div></div>
  ${[['经验值',xp()+' XP'],['已通过',st.done.length+' / 36'],['实验',st.labs.length+' / 9'],['徽章',badges.filter(a=>a[3]).length+' / '+badges.length]].map(([k,v])=>`<div><b>${v}</b><small>${k}</small></div>`).join('')}</section>
  <div class="entries">${[['review','BookMarked','错题复习',st.mistakes.length+' 道待复习'],['notes','NotebookPen','笔记与收藏',st.bookmarks.length+' 个收藏关卡'],['project','GraduationCap','毕业设计',st.passed?'已通过线上考核':st.done.length===36?'已解锁':'查看项目要求']].map(([u,k,t,msg])=>`<a href="#${u}" class="panel entry">${icon(k,28)}<div><h3>${t}</h3><p>${msg}</p></div>${icon('ChevronRight')}</a>`).join('')}</div>
- <div class="line-title"><h2>阶段实训</h2>${button("portfolio","导出记录","soft sm","Download")}</div><div class="practices">${Practice.map((_,i)=>practiceLink(i)).join("")}</div>
+ ${studyBar()}<div class="line-title"><h2>阶段实训</h2>${button("portfolio","导出记录","soft sm","Download")}</div><div class="practices">${Practice.map((_,i)=>practiceLink(i)).join("")}</div>
  <div class="line-title"><h2>徽章墙</h2>${button('backup','备份进度','soft sm','Save')}</div>
  <div class="badges">${badges.map(([name,msg,k,got],i)=>`<div class="panel medal ${got?'earned':''}"><div class="bg${i%6}">${icon(k,30)}</div><h3>${name}</h3><p>${msg}</p><span>${icon(got?'CircleCheck':'Lock',15)}${got?'已获得':'未获得'}</span></div>`).join('')}</div>`
 }
@@ -320,17 +332,23 @@ function backup(){
  if(f.size>2000000)throw Error()
  const file=JSON.parse(await f.text());if(file.format!==key)throw Error()
  pending=normalize(file.data)
- $('#restore').innerHTML=`<div class="callout"><p>备份含 ${pending.done.length} 个已通关关卡和 ${pending.labs.length} 个实验。恢复将覆盖当前进度、笔记和项目草稿。</p>${button('confirm-import','确认恢复','alt sm')}</div>`
+ $('#restore').innerHTML=`<div class="callout"><p>备份含 ${pending.done.length} 个已通关关卡、${pending.labs.length} 个实验和 ${pending.solved.length} 个已排查故障。恢复将覆盖当前进度、排故与练习记录、笔记和项目草稿。</p>${button('confirm-import','确认恢复','alt sm')}</div>`
  }catch{pending=null;$('#restore').innerHTML='<p>文件无法识别，请选择从硬件工坊下载的 JSON 备份。</p>'}
  }
 }
 function route(){
  if(pop.open)pop.close()
  let [path,v,sub]=location.hash.slice(1).split('/'),i=Number(v)
- if(!Number.isInteger(i)||i<0||i>=({stage:6,practice:6,lesson:36,lab:Labs.length})[path])i=0
+ if(!Number.isInteger(i)||i<0||i>=({stage:6,practice:6,lesson:36,lab:Labs.length,tool:Engineering.items.length,case:Clinic.cases.length,daily:7})[path])i=0
  menu=false;head()
- app.classList.toggle('narrow',['stage','lesson','lab','practice','project','notes','review'].includes(path))
+ app.classList.toggle('narrow',['stage','lesson','lab','practice','project','notes','review','tool','case','daily'].includes(path))
  switch(path){
+ case 'clinic':workList(true);break
+ case 'tools':workList(false);break
+ case 'tool':workItem(false,i);break
+ case 'case':workItem(true,i);break
+ case 'daily':drill(i);break
+ case 'glossary':glossary();break
  case 'stage':stage(i);break
  case 'lesson':lesson(i,sub);break
  case 'labs':labs();break
@@ -355,6 +373,12 @@ document.addEventListener('click',e=>{
  return
  }
  switch(op){
+ case 'find':findDialog();break
+ case 'find-back':findDialog(true);break
+ case 'term':showTerm(i);break
+ case 'find-term':showTerm(i,true);break
+ case 'find-part':partModal(i,true);break
+ case 'pick-from':toggle(st.picks,i);save();partModal(i,true);if($('#parts-grid'))partList();break
  case 'user':menu=!menu;$('.drop').hidden=!menu;$('.avatar').setAttribute('aria-expanded',String(menu));break
  case 'view':st.view=val;save();home();break
  case 'bookmark':toggle(st.bookmarks,i);save();let mark=st.bookmarks.includes(i);target.innerHTML=icon(mark?'BookmarkCheck':'Bookmark',18)+(mark?'已收藏':'收藏');toast(mark?'关卡已收藏':'已取消收藏');break
@@ -382,11 +406,16 @@ document.addEventListener('click',e=>{
  case 'download':download();break
  case 'confirm-import':if(pending){st=pending;pending=null;save();route();toast('进度已恢复')}break
  case 'refs':dialog('课程参考资料',`<p>课程可离线学习，打开下方原始资料需要联网。</p><h3>电路、元件与模拟电路</h3>${references(earlyRefs)}<h3>数字电路、PCB 与工程实践</h3>${references(lateRefs)}`);break
- case 'about':dialog('学习与通关规则',`<p>课程面向零基础学习者，目标是掌握初级板级硬件设计的核心知识。建议按顺序学习，也可以随时跳转。</p><h3>怎样过关</h3><p>阅读图解，完成本关配套实验，再答对 3 道题。错题会保存在成就中心，可独立复习。经验值只在首次通过时发放。每个阶段另有一份选做的实训手册，可在成就中心导出实训记录。</p><h3>怎样毕业</h3><p>通过 36 关、9 个实验和温度记录板线上设计考核。实际岗位能力还需要实物搭建、制板、仪器测量、故障排查与工程评审。可在毕业设计中保存实物记录与报告。</p><div class="callout">实验采用简化模型。实物练习只使用隔离、限流的低压直流教学电源。改线前断电，远离市电。首次操作请在有经验的人指导下完成。</div>`);break
+ case 'about':dialog('学习与通关规则',`<p>课程面向零基础学习者，目标是掌握初级板级硬件设计的核心知识。建议按顺序学习，也可以随时跳转。</p><h3>怎样过关</h3><p>阅读图解，完成本关配套实验，再答对 3 道题。错题会保存在成就中心，可独立复习。经验值只在首次通过时发放。每日计算题与故障诊所可自由练习，单独记录成绩，不影响原有经验值和毕业要求。每个阶段另有一份选做的实训手册，可在成就中心导出实训记录。</p><h3>怎样毕业</h3><p>通过 36 关、9 个实验和温度记录板线上设计考核。实际岗位能力还需要实物搭建、制板、仪器测量、故障排查与工程评审。可在毕业设计中保存实物记录与报告。</p><div class="callout">实验采用简化模型。实物练习只使用隔离、限流的低压直流教学电源。改线前断电，远离市电。首次操作请在有经验的人指导下完成。</div>`);break
  case 'close':pop.close();break
  }
 })
 document.addEventListener('keydown',e=>{
+ if(e.key==='/'&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!pop.open&&!e.target.matches('input,textarea,select,[contenteditable]')){
+  e.preventDefault()
+  if(menu){menu=false;head()}
+  findDialog()
+ }
  if(e.key==='Escape'&&menu){menu=false;head();$('.avatar').focus()}
  if(e.key==='Enter'&&e.target.id==='nick')$('[data-do="rename"]').click()
 })
